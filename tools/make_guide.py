@@ -209,6 +209,8 @@ th{{background:#fbf6f1;font-weight:bold}}
 .mono{{font-family:Consolas,'Cascadia Mono',monospace;font-size:13px;background:#f3eef8;padding:1px 6px;border-radius:4px;word-break:break-all}}
 details{{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 16px;margin:8px 0}}
 summary{{cursor:pointer;font-weight:bold}}
+.gh{{display:inline-block;background:var(--ink);color:#fff;text-decoration:none;padding:6px 14px;border-radius:999px;font-size:14px}}
+.gh:hover{{background:#5a4358}}
 footer{{color:var(--muted);font-size:13px;text-align:center;padding:40px 0}}
 </style></head><body>
 
@@ -216,6 +218,7 @@ footer{{color:var(--muted);font-size:13px;text-align:center;padding:40px 0}}
  <div style="flex:1 1 380px">
   <h1>🐱 Claude 用量桌面小寵物</h1>
   <p>一隻待在桌面上的像素小貓，頭上隨時顯示 Claude Code 的<b>今日費用</b>與 <b>5 小時／每週額度</b>。<br>額度用得越兇，牠就越累。</p>
+  <p style="margin-top:14px"><a class="gh" href="https://github.com/wpohao/claude-usage-pet" target="_blank" rel="noopener">GitHub：wpohao/claude-usage-pet ↗</a></p>
  </div>
  <div class="hero-img">{img("hero.svg", "泡泡示意", 300)}</div>
 </div></header>
@@ -228,8 +231,9 @@ footer{{color:var(--muted);font-size:13px;text-align:center;padding:40px 0}}
 
 <section id="start">
  <h2><span class="num">1</span>快速開始</h2>
- <p class="lead">只需要電腦上已有的 Python，不用額外安裝任何東西。</p>
+ <p class="lead">需要 Windows 和 Python 3（內建 tkinter 即可），不用額外安裝任何套件。</p>
  <div class="card"><ol class="steps">
+  <li>從 GitHub 下載程式：<a href="https://github.com/wpohao/claude-usage-pet" target="_blank" rel="noopener">wpohao/claude-usage-pet</a>（<span class="mono">git clone https://github.com/wpohao/claude-usage-pet.git</span>，或在頁面上按 Code → Download ZIP 後解壓縮）</li>
   <li>打開專案資料夾 <span class="mono">claude-usage-pet</span></li>
   <li>雙擊 <b>pet.pyw</b>（如果問你用什麼開啟，選 Python／pythonw.exe）</li>
   <li>小貓會出現在主螢幕右下角，用滑鼠拖到喜歡的位置，牠會記住</li>
