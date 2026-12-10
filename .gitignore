@@ -1,0 +1,4 @@
+# 個人設定（位置、大小），每台電腦各自產生
+config.json
+__pycache__/
+*.pyc

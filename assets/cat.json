@@ -1,0 +1,61 @@
+{
+  "frame_width": 32,
+  "frame_height": 32,
+  "animations": {
+    "idle": {
+      "row": 0,
+      "frames": 4,
+      "fps": 3
+    },
+    "blink": {
+      "row": 1,
+      "frames": 1,
+      "fps": 6
+    },
+    "walk_right": {
+      "row": 2,
+      "frames": 4,
+      "fps": 6
+    },
+    "walk_left": {
+      "row": 3,
+      "frames": 4,
+      "fps": 6
+    },
+    "tired": {
+      "row": 4,
+      "frames": 3,
+      "fps": 3
+    },
+    "tired_walk_right": {
+      "row": 5,
+      "frames": 4,
+      "fps": 4
+    },
+    "tired_walk_left": {
+      "row": 6,
+      "frames": 4,
+      "fps": 4
+    },
+    "exhausted": {
+      "row": 7,
+      "frames": 2,
+      "fps": 2
+    },
+    "sleep": {
+      "row": 8,
+      "frames": 3,
+      "fps": 1.5
+    },
+    "happy": {
+      "row": 9,
+      "frames": 2,
+      "fps": 5
+    },
+    "confused": {
+      "row": 10,
+      "frames": 2,
+      "fps": 2
+    }
+  }
+}
