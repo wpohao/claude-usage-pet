@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+import tkinter.font as tkfont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -41,8 +42,8 @@ LOCAL_INTERVAL = 60      # 秒：本機 transcript 掃描
 QUOTA_INTERVAL = 300     # 秒：官方額度 API
 NAP_AFTER = 30 * 60      # 秒：多久沒用 Claude 開始打瞌睡
 FORCE_HOVER = os.environ.get("PET_FORCE_HOVER") == "1"  # 測試用：固定展開明細
-WIN_W = 300
-PANEL_ROOM = 400       # 寵物上方預留給明細面板的高度
+BASE_WIN_W = 300        # 96 DPI 下的視窗寬度；實際依縮放比例換算，不夠時自動撐大
+BASE_PANEL_ROOM = 400   # 96 DPI 下，寵物上方預留給明細面板的高度
 
 
 def pct_color(p):
@@ -136,12 +137,16 @@ class Pet:
         self.root.attributes("-topmost", True)
         self.root.config(bg=KEY)
         self.root.attributes("-transparentcolor", KEY)
-        self.canvas = tk.Canvas(self.root, width=WIN_W, height=100, bg=KEY, highlightthickness=0, bd=0)
+        self.dpi = self.root.winfo_fpixels("1i") / 96.0  # Windows 顯示比例 100% = 1.0、150% = 1.5
+        self.fonts = {}
+        self.win_w = self.px(BASE_WIN_W)
+        self.panel_room = self.px(BASE_PANEL_ROOM)
+        self.canvas = tk.Canvas(self.root, width=self.win_w, height=100, bg=KEY, highlightthickness=0, bd=0)
         self.canvas.pack()
 
         self.load_sprites()
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        x = self.cfg["x"] if self.cfg["x"] is not None else sw - WIN_W - 40
+        x = self.cfg["x"] if self.cfg["x"] is not None else sw - self.win_w - 40
         y = self.cfg["y"] if self.cfg["y"] is not None else sh - self.win_h - 60
         self.win_x, self.win_y = float(x), int(y)
         self.apply_size()
@@ -161,7 +166,7 @@ class Pet:
         self.hover_off_since = None
         self.drag = None
 
-        self.pet_item = self.canvas.create_image(WIN_W // 2, self.win_h - 2, anchor="s")
+        self.pet_item = self.canvas.create_image(self.win_w // 2, self.win_h - 2, anchor="s")
         self.last_ui_refresh = time.time()
         self.ui_items = []
         self.ui_bbox = (0, 0, 0, 0)
@@ -199,11 +204,13 @@ class Pet:
             self.frames[name] = imgs
             self.fps[name] = a.get("fps", 4)
         self.pet_w, self.pet_h = fw * s, fh * s
-        self.win_h = PANEL_ROOM + self.pet_h
+        self.win_h = self.panel_room + self.pet_h
 
     def apply_size(self):
-        self.canvas.config(height=self.win_h)
-        self.root.geometry(f"{WIN_W}x{self.win_h}+{int(self.win_x)}+{self.win_y}")
+        self.canvas.config(width=self.win_w, height=self.win_h)
+        self.root.geometry(f"{self.win_w}x{self.win_h}+{int(self.win_x)}+{self.win_y}")
+        if hasattr(self, "pet_item"):
+            self.canvas.coords(self.pet_item, self.win_w // 2, self.win_h - 2)
 
     def anim_name(self, want):
         """素材沒有的動畫就退回比較接近的，方便換成自己的素材。"""
@@ -281,12 +288,12 @@ class Pet:
 
     def step_walk(self, speed):
         dx = speed * int(self.cfg["scale"]) * self.direction
-        area = work_area(self.win_x + WIN_W / 2, self.win_y + self.win_h - 10)
+        area = work_area(self.win_x + self.win_w / 2, self.win_y + self.win_h - 10)
         left, right = (area[0], area[2]) if area else (0, self.root.winfo_screenwidth())
         nx = self.win_x + dx
-        if nx < left or nx + WIN_W > right:
+        if nx < left or nx + self.win_w > right:
             self.direction *= -1
-            nx = min(max(nx, left), right - WIN_W)
+            nx = min(max(nx, left), right - self.win_w)
         self.win_x = nx
         self.root.geometry(f"+{int(self.win_x)}+{self.win_y}")
 
@@ -323,31 +330,54 @@ class Pet:
         for it in self.ui_items:
             c.delete(it)
         self.ui_items = []
-        bottom = self.win_h - self.pet_h - 2  # 泡泡底部貼著寵物頭頂
         if self.hover:
-            self.draw_panel(bottom)
+            self.draw_panel()
         else:
-            self.draw_bubble(bottom)
+            self.draw_bubble()
+
+    def px(self, v):
+        """設計稿以 96 DPI 為準，依實際螢幕縮放換算像素。"""
+        return int(round(v * self.dpi))
+
+    def font(self, size=9, bold=False):
+        key = (size, bold)
+        if key not in self.fonts:
+            self.fonts[key] = tkfont.Font(root=self.root, family=FONT, size=size,
+                                          weight="bold" if bold else "normal")
+        return self.fonts[key]
+
+    def ensure_room(self, need_w, need_h):
+        """泡泡／面板需要的空間比視窗大時，把視窗往左右、往上撐大，寵物的位置不動。"""
+        dw = max(0, need_w - self.win_w)
+        dh = max(0, need_h - self.panel_room)
+        if not dw and not dh:
+            return
+        dw += dw % 2
+        self.win_w += dw
+        self.panel_room += dh
+        self.win_h += dh
+        self.win_x -= dw / 2
+        self.win_y -= dh
+        self.apply_size()
 
     def text(self, x, y, s, color=INK, size=9, bold=False, anchor="nw"):
-        it = self.canvas.create_text(x, y, text=s, fill=color, anchor=anchor,
-                                     font=(FONT, size, "bold" if bold else "normal"))
+        it = self.canvas.create_text(x, y, text=s, fill=color, anchor=anchor, font=self.font(size, bold))
         self.ui_items.append(it)
         return it
 
     def box(self, x0, y0, x1, y1, tail=True):
         """像素風對話框：切角矩形 + 往下指的小尾巴。"""
-        c = self.canvas
-        k = 4
+        P = self.px
+        k = P(4)
         pts = [x0 + k, y0, x1 - k, y0, x1, y0 + k, x1, y1 - k, x1 - k, y1]
         if tail:
             mx = (x0 + x1) // 2
-            pts += [mx + 6, y1, mx, y1 + 8, mx - 6, y1]
+            pts += [mx + P(6), y1, mx, y1 + P(8), mx - P(6), y1]
         pts += [x0 + k, y1, x0, y1 - k, x0, y0 + k]
-        self.ui_items.append(c.create_polygon(pts, fill=PAPER, outline=INK, width=2))
+        self.ui_items.append(self.canvas.create_polygon(pts, fill=PAPER, outline=INK, width=max(2, P(2))))
 
-    def draw_bubble(self, bottom):
-        c = self.canvas
+    def draw_bubble(self):
+        P = self.px
         segs = []
         if self.local:
             segs.append((f"${self.local['cost']:.2f}", INK))
@@ -363,95 +393,52 @@ class Pet:
             segs.append(("額度讀不到", RED))
         if self.mood() == "nap":
             segs.append(("zZ", MUTED))
-        # 先量寬度再置中
-        ids, total = [], 0
-        for s, color in segs:
-            it = self.text(0, 0, s, color, 9, True)
-            b = c.bbox(it)
-            ids.append((it, b[2] - b[0]))
-            total += b[2] - b[0]
-        gap = 8
-        total += gap * (len(ids) - 1)
-        h = 22
-        x0 = (WIN_W - total) // 2 - 9
-        x1 = x0 + total + 18
-        y1 = bottom - 10
+        f = self.font(9, True)
+        gap, padx, pady = P(8), P(9), P(3)
+        widths = [f.measure(s) for s, _ in segs]
+        total = sum(widths) + gap * (len(segs) - 1)
+        h = f.metrics("linespace") + pady * 2
+        self.ensure_room(total + padx * 2 + P(16), h + P(24))
+        bottom = self.win_h - self.pet_h - 2  # 泡泡尾巴貼著寵物頭頂
+        x0 = (self.win_w - total) // 2 - padx
+        x1 = x0 + total + padx * 2
+        y1 = bottom - P(10)
         y0 = y1 - h
         self.box(x0, y0, x1, y1)
-        x = x0 + 9
-        for it, w in ids:
-            c.coords(it, x, y0 + 3)
-            c.tag_raise(it)
+        x = x0 + padx
+        for (s, color), w in zip(segs, widths):
+            self.text(x, y0 + pady, s, color, 9, True)
             x += w + gap
-        self.ui_bbox = (x0, y0, x1, y1 + 8)
+        self.ui_bbox = (x0, y0, x1, y1 + P(8))
 
-    def draw_panel(self, bottom):
-        c = self.canvas
-        lines = []  # (左字, 右字, 右字顏色)
+    def draw_panel(self):
+        P = self.px
+        f9, f9b, f8, f10b = self.font(9), self.font(9, True), self.font(8), self.font(10, True)
+
+        def ls(f):
+            return f.metrics("linespace")
+
         L = self.local
+        q = self.quota
         today = dt.date.today()
         rows_top = []
         if L:
             rows_top = [
-                ("Cost", f"${L['cost']:.2f}", INK),
-                ("Input Tokens", f"{L['input']:,}", INK),
-                ("Output Tokens", f"{L['output']:,}", INK),
-                ("Cache 寫入 (Miss)", f"{L['cache_write']:,}", INK),
-                ("Cache 讀取 (Hit)", f"{L['cache_read']:,}", INK),
-                ("Messages", f"{L['messages']:,}", INK),
+                ("Cost", f"${L['cost']:.2f}"),
+                ("Input Tokens", f"{L['input']:,}"),
+                ("Output Tokens", f"{L['output']:,}"),
+                ("Cache 寫入 (Miss)", f"{L['cache_write']:,}"),
+                ("Cache 讀取 (Hit)", f"{L['cache_read']:,}"),
+                ("Messages", f"{L['messages']:,}"),
             ]
-        models = sorted((L or {}).get("models", {}).items(), key=lambda kv: -kv[1])
-        q = self.quota
-        pad, w = 12, 264
-        lh = 18
-        n_quota = 2
-        h = (pad + 20 + lh * max(len(rows_top), 1) + 8
-             + (lh * len(models) + 8 if models else 0)
-             + 20 + n_quota * 36 + 22 + pad)
-        x0 = (WIN_W - w) // 2
-        y1 = bottom - 10
-        y0 = max(2, y1 - h)
-        x1 = x0 + w
-        self.box(x0, y0, x1, y1)
-        x, y = x0 + pad, y0 + pad
-        self.text(x, y, f"今日用量  {today:%m/%d}", INK, 10, True)
-        y += 22
-        if not rows_top:
-            self.text(x, y, "讀取中…", MUTED)
-            y += lh
-        for k, v, col in rows_top:
-            self.text(x, y, k, MUTED)
-            self.text(x1 - pad, y, v, col, 9, True, "ne")
-            y += lh
-        if models:
-            y += 4
-            for m, cost in models:
-                self.text(x + 8, y, m.replace("claude-", ""), MUTED, 8)
-                self.text(x1 - pad, y, f"${cost:.2f}", MUTED, 8, False, "ne")
-                y += lh
-        y += 6
-        self.ui_items.append(c.create_line(x, y, x1 - pad, y, fill="#e3d6cf", width=1))
-        y += 6
-        self.text(x, y, "額度", INK, 10, True)
-        y += 20
+        models = [(m.replace("claude-", ""), f"${c:.2f}")
+                  for m, c in sorted((L or {}).get("models", {}).items(), key=lambda kv: -kv[1])]
+        quota_rows = []
         for label, key in (("5 小時", "five_hour"), ("每週", "seven_day")):
             wv = (q or {}).get(key)
-            self.text(x, y, label, MUTED)
-            if wv:
-                p = wv["pct"]
-                self.text(x1 - pad, y, f"{p:.1f}%", pct_color(p), 9, True, "ne")
-                bx0, by0, bx1 = x + 52, y + 5, x1 - pad - 52
-                self.ui_items.append(c.create_rectangle(bx0, by0, bx1, by0 + 8, fill="#efe6df", outline=INK))
-                fillw = int((bx1 - bx0) * min(p, 100) / 100)
-                if fillw > 1:
-                    self.ui_items.append(c.create_rectangle(bx0 + 1, by0 + 1, bx0 + fillw, by0 + 8,
-                                                            fill=pct_color(p), outline=""))
-                ra = wv.get("resets_at")
-                if ra:
-                    self.text(x + 52, y + 17, f"重置 {ra:%m/%d %H:%M}（{fmt_left(ra)}）", MUTED, 8)
-            else:
-                self.text(x1 - pad, y, "—", MUTED, 9, False, "ne")
-            y += 36
+            ra = wv.get("resets_at") if wv else None
+            reset = f"重置 {ra:%m/%d %H:%M}（{fmt_left(ra)}）" if ra else ""
+            quota_rows.append((label, wv, reset))
         status = {
             "ok": "",
             "loading": "額度讀取中…",
@@ -459,21 +446,90 @@ class Pet:
             "no_credentials": "找不到 Claude 登入憑證",
             "error": f"額度讀取失敗（{self.quota_msg}），稍後重試",
         }.get(self.quota_status, "")
-        if q and q.get("fetched_at"):
-            foot = f"額度更新於 {q['fetched_at']:%H:%M:%S}"
-        else:
-            foot = ""
+        foot = f"額度更新於 {q['fetched_at']:%H:%M:%S}" if q and q.get("fetched_at") else ""
+        hint = "右鍵：選單"
+        title = f"今日用量  {today:%m/%d}"
+
+        # ---- 先量尺寸
+        pad, gapc = P(12), P(20)
+        lh, lh8 = ls(f9b) + P(3), ls(f8) + P(2)
+        label_w = max(f9.measure(lb) for lb, _, _ in quota_rows) + P(10)
+        pct_w = f9b.measure("100.0%") + P(8)
+        bar_w = P(110)
+        inner = max(
+            f10b.measure(title),
+            max([f9.measure(k) + gapc + f9b.measure(v) for k, v in rows_top] or [f9.measure("讀取中…")]),
+            max([P(8) + f8.measure(m) + gapc + f8.measure(c) for m, c in models] or [0]),
+            label_w + bar_w + pct_w,
+            label_w + max(f8.measure(r) for _, _, r in quota_rows),
+            f8.measure(status) if status else f8.measure(foot) + gapc + f8.measure(hint),
+        )
+        w = inner + pad * 2
+        h = (pad + ls(f10b) + P(6) + lh * max(len(rows_top), 1)
+             + (P(4) + lh8 * len(models) if models else 0)
+             + P(12) + ls(f10b) + P(6)
+             + len(quota_rows) * (lh + lh8 + P(6))
+             + lh8 + pad)
+        self.ensure_room(w + P(16), h + P(24))
+
+        # ---- 再畫
+        c = self.canvas
+        bottom = self.win_h - self.pet_h - 2
+        x0 = (self.win_w - w) // 2
+        x1 = x0 + w
+        y1 = bottom - P(10)
+        y0 = y1 - h
+        self.box(x0, y0, x1, y1)
+        x, y, xr = x0 + pad, y0 + pad, x1 - pad
+        self.text(x, y, title, INK, 10, True)
+        y += ls(f10b) + P(6)
+        if not rows_top:
+            self.text(x, y, "讀取中…", MUTED)
+            y += lh
+        for k, v in rows_top:
+            self.text(x, y, k, MUTED)
+            self.text(xr, y, v, INK, 9, True, "ne")
+            y += lh
+        if models:
+            y += P(4)
+            for m, cost in models:
+                self.text(x + P(8), y, m, MUTED, 8)
+                self.text(xr, y, cost, MUTED, 8, False, "ne")
+                y += lh8
+        y += P(6)
+        self.ui_items.append(c.create_line(x, y, xr, y, fill="#e3d6cf", width=1))
+        y += P(6)
+        self.text(x, y, "額度", INK, 10, True)
+        y += ls(f10b) + P(6)
+        for label, wv, reset in quota_rows:
+            self.text(x, y, label, MUTED)
+            if wv:
+                p = wv["pct"]
+                self.text(xr, y, f"{p:.1f}%", pct_color(p), 9, True, "ne")
+                bx0, bx1 = x + label_w, xr - pct_w
+                bh = P(8)
+                by0 = y + (ls(f9) - bh) // 2
+                self.ui_items.append(c.create_rectangle(bx0, by0, bx1, by0 + bh, fill="#efe6df", outline=INK))
+                fillw = int((bx1 - bx0) * min(p, 100) / 100)
+                if fillw > 1:
+                    self.ui_items.append(c.create_rectangle(bx0 + 1, by0 + 1, bx0 + fillw, by0 + bh,
+                                                            fill=pct_color(p), outline=""))
+                if reset:
+                    self.text(x + label_w, y + lh, reset, MUTED, 8)
+            else:
+                self.text(xr, y, "—", MUTED, 9, False, "ne")
+            y += lh + lh8 + P(6)
         if status:  # 狀態訊息比較長，獨佔一行
             self.text(x, y, status, MUTED if self.quota_status == "loading" else RED, 8)
         else:
             self.text(x, y, foot, MUTED, 8)
-            self.text(x1 - pad, y, "右鍵：選單", MUTED, 8, False, "ne")
-        self.ui_bbox = (x0, y0, x1, y1 + 8)
+            self.text(xr, y, hint, MUTED, 8, False, "ne")
+        self.ui_bbox = (x0, y0, x1, y1 + P(8))
 
     def poll_hover(self):
         px, py = self.root.winfo_pointerxy()
         cx, cy = px - self.root.winfo_rootx(), py - self.root.winfo_rooty()
-        pet_box = (WIN_W // 2 - self.pet_w // 2, self.win_h - self.pet_h, WIN_W // 2 + self.pet_w // 2, self.win_h)
+        pet_box = (self.win_w // 2 - self.pet_w // 2, self.win_h - self.pet_h, self.win_w // 2 + self.pet_w // 2, self.win_h)
         if FORCE_HOVER:
             inside = True
         else:
@@ -550,7 +606,6 @@ class Pet:
         self.load_sprites()
         self.win_y += old_h - self.win_h  # 腳的位置不變
         self.apply_size()
-        self.canvas.coords(self.pet_item, WIN_W // 2, self.win_h - 2)
         self.anim = ""
         self.redraw_ui()
         self.save_cfg()
